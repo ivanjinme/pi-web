@@ -11,7 +11,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const { ChatInput, ModelErrorBanner } = await jiti.import("./ChatInput.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { ContextRing } = await jiti.import("./composer/ComposerControls.tsx");
+const { ContextRing, sortModelOptions } = await jiti.import("./composer/ComposerControls.tsx");
 const { enLocale } = await jiti.import("@/lib/i18n/messages/en");
 const { zhCNLocale } = await jiti.import("@/lib/i18n/messages/zh-CN");
 
@@ -107,6 +107,23 @@ test("composer uses the redesigned placeholder with English and Chinese messages
   ]) {
     assert.ok(renderInput(props).includes(enLocale.messages[key]));
   }
+});
+
+test("model picker prioritizes the active provider, then families, newest versions and alphabetical variants", () => {
+  const items = ["GPT-6 Sol", "GPT-6.2 Sol", "GPT-6.10 Sol", "GPT-6 Astra", "GPT-6.3 Astra", "Alpha 2"]
+    .map((name) => ({ provider: "openai-codex", name, modelId: name }));
+  items.push({ provider: "beta", name: "A", modelId: "a" }, { provider: "alpha", name: "Z", modelId: "z" });
+  assert.deepEqual(sortModelOptions(items, "openai-codex").map((item) => item.name), [
+    "Alpha 2", "GPT-6.10 Sol", "GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6 Astra", "GPT-6 Sol", "Z", "A",
+  ]);
+  assert.deepEqual(sortModelOptions(items).slice(0, 2).map((item) => item.provider), ["alpha", "beta"]);
+});
+
+test("model picker uses IDs for unnamed models and breaks ties by natural ID order", () => {
+  const items = ["model-2", "model-10", "shared-10", "shared-2"].map((modelId) => ({
+    provider: "custom", modelId, name: modelId.startsWith("shared") ? "Shared" : "",
+  }));
+  assert.deepEqual(sortModelOptions(items).map((item) => item.modelId), ["model-10", "model-2", "shared-2", "shared-10"]);
 });
 
 test("model chip shows selected provider's model name and raw thinking depth and locks while streaming", () => {

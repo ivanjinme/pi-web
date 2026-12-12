@@ -77,8 +77,26 @@
 .composer-model-search input::placeholder { color: var(--text-dim); }
 .composer-model-search:focus-within { border-radius: 7px; box-shadow: inset 0 0 0 1px var(--border); }
 .composer-control-rule { flex-shrink: 0; height: 1px; margin: 3px 4px; background: linear-gradient(90deg, transparent, var(--border) 18%, var(--border) 82%, transparent); }
-.composer-model-list { min-height: 0; max-height: 248px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; }
-.composer-model-provider { padding: 8px 8px 3px; color: var(--text-dim); font-size: 10px; font-weight: 500; }
+.composer-model-list {
+  min-height: 0;
+  max-height: 248px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+.composer-model-list > [role="group"] + [role="group"] { margin-top: 6px; border-top: 1px solid var(--border); }
+.composer-model-provider {
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 30px;
+}
+.composer-model-list .composer-control-option { padding-inline-start: 16px; }
 .composer-model-empty { padding: 16px 8px; color: var(--text-dim); text-align: center; }
 .composer-control-option {
   display: flex;

@@ -28,10 +28,25 @@ interface ModelOption {
 const MODEL_OPTION_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const modelKey = (model: ModelOption) => JSON.stringify([model.provider, model.modelId]);
 
-function compareModelOptions(a: ModelOption, b: ModelOption): number {
-  return MODEL_OPTION_COLLATOR.compare(a.name || a.modelId, b.name || b.modelId)
-    || MODEL_OPTION_COLLATOR.compare(a.provider, b.provider)
-    || MODEL_OPTION_COLLATOR.compare(a.modelId, b.modelId);
+// 只对名称中的首段数字版本倒序，系列和版本后的变体仍按自然顺序排列。
+function modelSortKey(option: ModelOption) {
+  const name = option.name || option.modelId;
+  const match = /^(\D*?)[\s_-]*(\d+(?:\.\d+)*)(.*)$/.exec(name);
+  if (!match) return { option, family: name, version: "", variant: "" };
+  const [, family, version, variant] = match;
+  return { option, family, version, variant };
+}
+
+export function sortModelOptions(items: ModelOption[], currentProvider?: string): ModelOption[] {
+  const { compare } = MODEL_OPTION_COLLATOR;
+  return items.map(modelSortKey).sort((a, b) =>
+    Number(b.option.provider === currentProvider) - Number(a.option.provider === currentProvider)
+    || compare(a.option.provider, b.option.provider)
+    || compare(a.family, b.family)
+    || compare(b.version, a.version)
+    || compare(a.variant, b.variant)
+    || compare(a.option.modelId, b.option.modelId)
+  ).map(({ option }) => option);
 }
 
 type PopoverAlignment = "start" | "center" | "end";
@@ -173,7 +188,7 @@ export function ModelThinkingPicker({ model, isAutoModelSelection, modelNames, m
     const items: ModelOption[] = modelList?.length
       ? modelList.map((item) => ({ provider: item.provider, modelId: item.id, name: item.name }))
       : Object.entries(modelNames ?? {}).map(([modelId, name]) => ({ provider: model?.provider ?? "unknown", modelId, name }));
-    return items.sort(compareModelOptions);
+    return sortModelOptions(items, model?.provider);
   }, [modelList, modelNames, model?.provider]);
   const groups = useMemo(() => {
     const result = new Map<string, ModelOption[]>();
@@ -196,7 +211,7 @@ export function ModelThinkingPicker({ model, isAutoModelSelection, modelNames, m
 
   useEffect(() => {
     if (isOpen && highlightedIndex >= 0) document.getElementById(`${id}-option-${highlightedIndex}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [isOpen, id, highlightedIndex]);
+  }, [isOpen, id, highlightedIndex, query]);
 
   function show() {
     setQuery("");
@@ -242,7 +257,7 @@ export function ModelThinkingPicker({ model, isAutoModelSelection, modelNames, m
         <div className="composer-model-list" id={`${id}-list`} role="listbox" aria-label={t("chat.selectModel")}>
           {!flat.length && <div className="composer-model-empty">{query.trim() ? t("chat.noMatchingModels") : t("chat.noAvailableModels")}</div>}
           {groups.map((group) => <div key={group.provider} role="group" aria-label={group.provider}>
-            <div className="composer-model-provider">{group.provider}</div>
+            <div className="composer-model-provider" title={group.provider}>{group.provider}</div>
             {group.items.map((option) => {
               const key = modelKey(option);
               const index = flat.indexOf(option);
