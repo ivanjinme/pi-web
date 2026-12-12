@@ -35,7 +35,7 @@
   "scripts": {
     "dev": "npm run dev:desktop",
     "dev:desktop": "npm run build:desktop-ui && node electron/dev.mjs",
-    "dev:web": "npm run build:web-service && npm run build && node electron/dev-web.mjs",
+    "dev:web": "npm run build:web-service && node electron/dev-web.mjs",
     "build:desktop": "node electron/build.mjs",
     "pack:desktop": "npm run build:desktop && electron-builder --config electron/builder.json --win --x64 --dir",
     "dist:desktop": "npm run build:desktop && electron-builder --config electron/builder.json --win --x64",

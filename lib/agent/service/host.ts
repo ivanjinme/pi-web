@@ -110,6 +110,7 @@ export interface AgentServiceWebUi {
   hostname: "127.0.0.1" | "localhost";
   port: number;
   serve(req: IncomingMessage, res: ServerResponse, origin: string, token: string): Promise<void>;
+  mount?(server: ReturnType<typeof createServer>): Promise<() => Promise<void>>;
 }
 
 export interface AgentServiceHostOptions {
@@ -1097,14 +1098,22 @@ export async function startAgentServiceHost(options: AgentServiceHostOptions): P
   const address = server.address() as AddressInfo;
   const hostname = web?.hostname ?? (config.host === "localhost" ? "127.0.0.1" : config.host);
   const url = `http://${hostname}:${address.port}`;
+  const closeListener = () => new Promise<void>((resolveClose) => {
+    server.close(() => resolveClose());
+    server.closeAllConnections?.();
+  });
 
-  return {
-    url,
-    async close() {
-      await new Promise<void>((resolveClose) => {
-        server.close(() => resolveClose());
-        server.closeAllConnections?.();
-      });
-    },
-  };
+  try {
+    const unmount = await web?.mount?.(server);
+    return {
+      url,
+      async close() {
+        try { await unmount?.(); }
+        finally { await closeListener(); }
+      },
+    };
+  } catch (error) {
+    await closeListener();
+    throw error;
+  }
 }

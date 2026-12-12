@@ -41,7 +41,7 @@ Local deployment (current)                    Cloud deployment (planned; logical
 
 ### Core
 
-- Desktop 与 Web 都只是 UI：通过 HTTP/SSE 连接 Agent Service，不加载 Pi SDK，不另起运行时，也没有进程内捷径或代理。Desktop 用 `weclio://app` 加载 Vite 静态构建，因此没有 UI 服务进程，页面也不经 loopback HTTP 提供。默认 Web 由同一个标准 Node Service listener 提供静态 UI 和 `/v1`；显式 attach 仅启动静态 UI，不代理也不占有目标 Service。
+- Desktop 与 Web 都只是 UI：通过 HTTP/SSE 连接 Agent Service，不加载 Pi SDK，不另起运行时，也没有进程内捷径或代理。Desktop 用 `weclio://app` 加载 Vite 静态构建，因此没有 UI 服务进程，页面也不经 loopback HTTP 提供。默认 Web 由同一个标准 Node Service listener 提供 UI 和 `/v1`。生产宿主提供静态资源，`dev:web` 在同一监听器挂载 Vite，挂载成功才报告就绪。显式 attach 仅启动静态 UI，不代理也不占有目标 Service。
 - UI 不猜测默认地址，也不自动发现 Service。宿主可以启动自己的 Service，但不会自动发现或接管其他实例。宿主须明确提供地址与凭据，缺失则报错；本地 Desktop 通过受限 IPC 提供。AgentRuntime 由 Agent Service 进程创建并持有，不是 UI 进程或框架热更新里的单例。
 - Agent Service 复用 Pi 的 Agent Loop、模型上下文构造、会话持久化与分支能力，不重复实现。
 - Agent Service 仅在标准 Node.js 中运行；既可独立运行，也可由宿主启动并管理。

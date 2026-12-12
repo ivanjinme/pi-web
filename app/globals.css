@@ -1006,7 +1006,7 @@ html.dark .sidebar-open-button {
   content: "";
   width: 27px;
   height: 27px;
-  background: url("../public/brand/app-icon-mark.svg") center / contain no-repeat;
+  background: url("../desktop/app-icon-mark.svg") center / contain no-repeat;
 }
 
 .sidebar-collapse-button {

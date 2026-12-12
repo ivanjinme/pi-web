@@ -4,7 +4,7 @@
 
 ```bash
 npm run dev          # Desktop, loads weclio://app (alias: dev:desktop)
-npm run dev:web      # Build and serve the shared static UI + Service on :8888
+npm run dev:web      # Vite HMR + Agent Service on :8888; restart for Service changes
 ```
 
 ## Local production Web

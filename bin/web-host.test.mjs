@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { once } from "node:events";
+import { on, once } from "node:events";
 import { createServer, request } from "node:http";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 const hostModule = new URL("./web-host.mjs", import.meta.url).href;
 const sourceEntry = new URL("../lib/agent/service/entry.ts", import.meta.url).href;
 const jiti = pathToFileURL(createRequire(import.meta.url).resolve("jiti")).href;
 
-async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), "weclio-web-host-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+async function fixture(t, subdir = "") {
+  const temp = await mkdtemp(join(tmpdir(), "weclio-web-host-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const root = join(temp, subdir);
   async function file(name, text) {
     const path = join(root, name);
     await mkdir(dirname(path), { recursive: true });
@@ -31,15 +32,15 @@ async function fixture(t) {
   `);
   await file("build/web-package/service/entry.mjs", 'import { main } from "./lib/agent/service/entry.js"; await main();');
   const state = join(root, "state");
-  return { root, state, env: { ...process.env, HOME: root, USERPROFILE: root, WECLIO_AGENT_STATE_DIR: state,
+  return { root, state, file, env: { ...process.env, HOME: root, USERPROFILE: root, WECLIO_AGENT_STATE_DIR: state,
     WECLIO_AGENT_TOKEN_FILE: "", WECLIO_AGENT_HOST: "127.0.0.1", WECLIO_AGENT_PORT: "0",
     WECLIO_AGENT_WORKSPACE: join(root, "workspace"), WECLIO_AGENT_ALLOWED_ORIGINS: "", PI_OFFLINE: "1",
     PI_CODING_AGENT_DIR: join(root, "profile") } };
 }
 
-async function launch(t, expression, env, prefix) {
+async function launch(t, expression, env, prefix, cwd) {
   const script = `import {runWeb, runStandalone} from ${JSON.stringify(hostModule)}; await ${expression};`;
-  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { env, cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   const exit = once(child, "exit");
   let stderr = "";
   child.stderr.on("data", (chunk) => { stderr += chunk; });
@@ -104,6 +105,52 @@ for (const hostname of ["127.0.0.1", "localhost"]) {
     await restarted.stop();
   });
 }
+
+test("dev:web waits for Vite, releases a failed launch and serves source under a build parent", { timeout: 45_000 }, async (t) => {
+  const { root, file, env } = await fixture(t, "build/project");
+  for (const name of ["electron/dev-web.mjs", "bin/weclio-web.js", "bin/web-host.mjs", "bin/node-version.js",
+    "bin/weclio-web-options.js", "lib/agent/protocol/version-value.mjs", "package.json"]) {
+    await file(name, await readFile(new URL(`../${name}`, import.meta.url)));
+  }
+  await mkdir(join(root, "node_modules"));
+  await symlink(fileURLToPath(new URL("../node_modules/vite", import.meta.url)), join(root, "node_modules/vite"), "junction");
+  await rm(join(root, "build/desktop-ui"), { recursive: true });
+  const entry = `import(${JSON.stringify(pathToFileURL(join(root, "electron/dev-web.mjs")).href)})`;
+  const devEnv = { ...env, WECLIO_DEV_UI_PORT: "0", WECLIO_HOST: "127.0.0.1", WECLIO_NO_OPEN: "1",
+    WECLIO_DEV_AGENT_DIR: env.PI_CODING_AGENT_DIR };
+  await file("vite.config.ts", 'throw new Error("broken dev config");');
+  await assert.rejects(launch(t, entry, devEnv, "Weclio ready: ", root), /broken dev config/);
+
+  await file("vite.config.ts", 'export default { root: __dirname + "/desktop", optimizeDeps: { noDiscovery: true } };');
+  await file("desktop/index.html", '<script type="module" src="/main.js"></script>');
+  await file("desktop/main.js", 'console.log("dev source"); import.meta.hot.accept();');
+  await file("profile/private.txt", "private");
+  await file("state/private.txt", "private");
+  const ui = await launch(t, entry, devEnv, "Weclio ready: ", root);
+  assert.match(await (await fetch(ui.origin)).text(), /@vite\/client/);
+  assert.match(await (await fetch(ui.origin + "/main.js")).text(), /dev source/);
+  for (const path of ["build/web-package/service/package.json", "profile/private.txt", "state/private.txt"]) {
+    const url = "/@fs/" + join(root, path).replaceAll("\\", "/").replace(/^\//, "");
+    const response = await fetch(ui.origin + url);
+    assert.equal(response.status, 403, path);
+  }
+  const client = await (await fetch(ui.origin + "/@vite/client")).text();
+  const key = client.match(/wsToken\s*=\s*"([^"]+)"/)?.[1];
+  assert.ok(key);
+  const socket = new WebSocket(ui.origin.replace(/^http:/, "ws:") + "/?token=" + key, "vite-hmr");
+  t.after(() => socket.close());
+  const signal = AbortSignal.timeout(10_000);
+  await once(socket, "open", { signal });
+  const messages = on(socket, "message", { signal });
+  await file("desktop/main.js", 'console.log("updated"); import.meta.hot.accept();');
+  for await (const [{ data }] of messages) {
+    const event = JSON.parse(data);
+    if (event.type === "update" && event.updates.some(update => update.path === "/main.js")) break;
+  }
+  const { token } = await (await bootstrap(ui.origin)).json();
+  assert.equal((await fetch(ui.origin + "/v1/info", { headers: { Authorization: `Bearer ${token}` } })).status, 200);
+  await ui.stop();
+});
 
 test("explicit attach serves static UI and leaves a headless Service running", { timeout: 20_000 }, async (t) => {
   const { root, state, env } = await fixture(t);

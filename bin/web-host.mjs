@@ -22,13 +22,18 @@ export async function runStandalone(root) {
   await import(serviceEntry(root, "entry.mjs"));
 }
 
-async function createWebUi(root, serviceOrigin = "") {
+async function staticUiRoot(root) {
   const dir = join(root, "build/desktop-ui");
   const base = await realpath(dir).catch((error) => {
     if (error.code !== "ENOENT") throw error;
     throw new Error("Static Web UI missing. Reinstall Weclio or run npm run build from source.");
   });
   if (!(await stat(join(base, "index.html"))).isFile()) throw new Error("Static Web UI is missing index.html.");
+  return base;
+}
+
+async function createWebUi(root, serviceOrigin = "", devUi) {
+  const base = devUi ? null : await staticUiRoot(root);
   const upstream = serviceOrigin ? ` ${serviceOrigin}` : "";
   const csp = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: http: https:", "font-src 'self' data:", "worker-src 'self' blob:",
@@ -38,7 +43,7 @@ async function createWebUi(root, serviceOrigin = "") {
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", csp);
+    if (!devUi) res.setHeader("Content-Security-Policy", csp);
     const url = new URL(req.url, origin);
     if (url.origin !== origin) { res.writeHead(403).end(); return; }
     if (url.pathname === "/_weclio/connection") {
@@ -51,6 +56,7 @@ async function createWebUi(root, serviceOrigin = "") {
       return;
     }
     if (!["GET", "HEAD"].includes(req.method)) { res.writeHead(405, { Allow: "GET, HEAD" }).end(); return; }
+    if (devUi) return devUi.serve(req, res);
     let pathname;
     try { pathname = decodeURIComponent(url.pathname); }
     catch { res.writeHead(400).end(); return; }
@@ -146,11 +152,11 @@ async function runAttached(root, hostname, port, autoOpen, { serviceUrl, tokenFi
   }
 }
 
-export async function runWeb(root, { hostname, port, openBrowser: autoOpen, attach, appVersion }) {
+export async function runWeb(root, { hostname, port, openBrowser: autoOpen, attach, appVersion, devUi }) {
   if (!["127.0.0.1", "localhost"].includes(hostname)) throw new Error("Managed Web requires loopback (-H 127.0.0.1 or localhost).");
   if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error(`Invalid Web port: ${port}`);
   if (attach) return runAttached(root, hostname, Number(port), autoOpen, attach);
-  const serve = await createWebUi(root);
+  const serve = await createWebUi(root, "", devUi);
   const { main } = await import(serviceEntry(root, "lib/agent/service/entry.js"));
-  await main({ web: { hostname, port: Number(port), serve }, appVersion, onReady: (url) => ready(url, autoOpen) });
+  await main({ web: { hostname, port: Number(port), serve, mount: devUi?.mount }, appVersion, onReady: (url) => ready(url, autoOpen) });
 }
