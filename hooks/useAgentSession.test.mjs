@@ -11,7 +11,7 @@ test("manual compaction reloads live context usage after the command completes",
   );
 
   assert.match(compact, /await sendAgentCommand\(sid,\s*\{\s*type: "compact"/);
-  assert.match(compact, /await loadSession\(sid, true, true\)/);
+  assert.match(compact, /await loadSession\(sid, false, true\)/);
 });
 
 test("successful compaction events refresh live state as well as messages", () => {

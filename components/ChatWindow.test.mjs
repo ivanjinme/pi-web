@@ -312,6 +312,24 @@ test("a cancelled retry shows Stopped and keeps the previous error as attempt hi
   assert.equal(attempt.props.message, error.errorMessage);
 });
 
+test("turn cards precede trailing compactions but not mid-turn compactions", () => {
+  const user = { role: "user", content: "Write notes" };
+  const mid = { role: "custom", customType: "compaction", display: true, content: "mid" };
+  const done = assistant([text("Done")], { stopReason: "stop" });
+  const after = { ...mid, content: "after" };
+  const again = { ...mid, content: "again" };
+  for (const reply of [done, null]) {
+    const messages = [user, mid, assistant([tool]), result, ...(reply ? [reply] : [])];
+    const delivery = { id: "notes", afterMessageIndex: messages.length - 1, files: [] };
+    const { render, sessionState } = mountChat([...messages, after, again]);
+    sessionState.deliveries = [delivery];
+    const { tree } = render(false, { onOpenFile() {}, onOpenChanges() {} });
+    assert.deepEqual(tree.filter(({ type }) => [MessageView, ChangedFilesCard, DeliveryCards].includes(type))
+      .map(({ props }) => props.message ?? props.delivery ?? "changes"),
+    [user, mid, ...(reply ? [reply] : []), "changes", delivery, after, again]);
+  }
+});
+
 test("settled deliveries render at their own turn tail, even when only a hidden tool result anchors the card", () => {
   const firstUser = { role: "user", content: "First report" };
   const followUp = { role: "user", content: "Follow-up report" };

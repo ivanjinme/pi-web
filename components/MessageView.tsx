@@ -983,46 +983,21 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
   const time = formatTime(message.timestamp);
 
   return (
-    <div style={{ marginBottom: 16 }}>
-      <details
-        className="compaction-card"
-        style={{
-          border: "1px solid var(--border)",
-          borderRadius: 8,
-          overflow: "hidden",
-          background: "var(--bg)",
-        }}
-      >
-        <summary
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "7px 10px",
-            background: "var(--bg-panel)",
-            color: "var(--text-muted)",
-            cursor: "pointer",
-            listStyle: "none",
-          }}
-        >
-          <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 650 }}>
-            {t("i18n.conversationCompacted")}
-          </span>
-          {time && <span style={{ marginLeft: "auto", color: "var(--text-dim)", fontSize: 10 }}>{time}</span>}
-        </summary>
-
-        <div style={{ padding: "11px 13px 12px", borderTop: "1px solid var(--border)" }}>
-          <div style={{ marginBottom: 10, color: "var(--text)", fontSize: 14, lineHeight: 1.5 }}>
-             {t("i18n.compactionDescription")}
-          </div>
-          {body ? (
-            <MarkdownBody className="markdown-compaction-message">{body}</MarkdownBody>
-          ) : (
-             <span style={{ color: "var(--text-dim)", fontSize: 12 }}>{t("i18n.noSummary")}</span>
-          )}
+    <details className="compaction-divider">
+      <summary>
+        {t("i18n.conversationCompacted")}
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none">
+          <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </summary>
+      <div className="compaction-summary">
+        <div className="compaction-caption">
+          <span>{t(body ? "i18n.compactionDescription" : "i18n.noSummary")}</span>
+          {time && <span>{time}</span>}
         </div>
-      </details>
-    </div>
+        {body && <MarkdownBody className="markdown-compaction-message">{body}</MarkdownBody>}
+      </div>
+    </details>
   );
 }
 

@@ -21,6 +21,14 @@ function renderMessage(message, props = {}) {
   );
 }
 
+test("compaction history keeps the timestamp and summary inside a collapsed disclosure", () => {
+  const html = renderMessage({
+    role: "custom", customType: "compaction", display: true, timestamp: 1700000000000, content: "Saved context",
+  });
+  assert.match(html, /<details class="compaction-divider"><summary>[^<]+<svg[^>]+aria-hidden="true"/);
+  assert.match(html, /<\/summary>.*compaction-caption.*<span>[^<]+<\/span><span>[^<]+<\/span>.*Saved context/s);
+});
+
 test("does not render system instructions as user or assistant chat bubbles", () => {
   assert.equal(renderMessage({
     role: "system",

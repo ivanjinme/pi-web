@@ -404,10 +404,51 @@ pre, code {
   margin: 6px 0;
 }
 
-.compaction-card > summary::-webkit-details-marker {
-  display: none;
+.compaction-divider {
+  min-width: 0;
+  margin-block: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
 }
+.compaction-divider > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  cursor: pointer;
+  list-style: none;
+}
+.compaction-divider > summary::-webkit-details-marker { display: none; }
+.compaction-divider > summary::before,
+.compaction-divider > summary::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.compaction-divider > summary::before { margin-inline-end: 8px; }
+.compaction-divider > summary::after { margin-inline-start: 8px; }
+.compaction-divider > summary:focus-visible { outline: 2px solid var(--accent); }
+.compaction-divider > summary:hover,
+.compaction-divider[open] > summary { color: var(--text); }
+.compaction-divider[open] > summary svg { transform: rotate(180deg); }
 
+.compaction-summary {
+  margin-block: 8px;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--border);
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.compaction-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
 
 .markdown-code-block {
   position: relative;

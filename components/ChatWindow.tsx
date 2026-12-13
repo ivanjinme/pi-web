@@ -583,10 +583,16 @@ export function ChatWindow({ session, draft, showTrajectory = false, newSessionC
                         ))}
                       </div>
                     ) : undefined;
-                    const finalVisible = visibleRows.findLast((row) => (row.message && (open || !isIntermediate(row)))
-                      || row.notices.length || (row.problem && (open || row.index === lastAssistantIndex)));
+                    // 轮次结束后的压缩不改变交付位置；轮内压缩仍按历史顺序显示。
+                    const postTurnStart = tail && lastAssistantIndex >= userIndex
+                      && visibleRows.find((row) => row.index > lastAssistantIndex
+                      && row.message?.role === "custom" && row.message.customType === "compaction");
+                    const finalVisible = visibleRows.findLast((row) => (!postTurnStart || row.index < postTurnStart.index)
+                      && ((row.message && (open || !isIntermediate(row)))
+                      || row.notices.length || (row.problem && (open || row.index === lastAssistantIndex))));
                     const tailMessageIndex = finalVisible?.message?.role === "assistant" && !finalVisible.notices.length
                       && !finalVisible.problem && !process ? finalVisible.index : undefined;
+                    const turnEnd = <>{process}{tailMessageIndex === undefined && tail}</>;
                     return (
                       <div className="chat-turn-flow" key={userIndex}
                         ref={isLatestTurn ? latestTurnRef : undefined}
@@ -602,6 +608,7 @@ export function ChatWindow({ session, draft, showTrajectory = false, newSessionC
                           const terminal = rowIndex === lastAssistantIndex && !isGeneratingTurn;
                           return (
                             <Fragment key={rowIndex}>
+                              {row === postTurnStart && turnEnd}
                               {beforeMessage && group(beforeMessage)}
                               {message && (open || !isIntermediate(row)) && (
                                 <div className={message.role === "assistant" ? "chat-turn-reply" : undefined}
@@ -625,8 +632,7 @@ export function ChatWindow({ session, draft, showTrajectory = false, newSessionC
                             </Fragment>
                           );
                         })}
-                        {process}
-                        {tailMessageIndex === undefined && tail}
+                        {!postTurnStart && turnEnd}
                         {isLatestTurn && liveOutput}
                         {isGeneratingTurn && !showTrajectory && <ChatRunningTail startedAt={startedAt} holding={isSettlingPrompt}
                           divided={Boolean(process || chatStreamingMessage || visibleRows.some((row) => row.index > userIndex))} />}

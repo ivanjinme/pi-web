@@ -267,6 +267,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const compactionReadIdRef = useRef(0);
   const optimisticUserMessageRef = useRef<UserMessage | null>(null);
   const compactingRef = useRef(false);
+  const manualCompactionRef = useRef(false);
   const recoveringCompactionRef = useRef<{ refreshing: boolean } | null>(null);
 
   const updateCompacting = useCallback((value: boolean) => {
@@ -984,6 +985,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setCompactResult(null);
         break;
       case "compaction_end": {
+        // 本地 /compact 等命令返回后统一刷新，避免 SSE 重复读历史或提前解锁输入。
+        if (manualCompactionRef.current) break;
         const sid = sessionIdRef.current;
         const succeeded = !event.errorMessage && !event.aborted;
         if (event.errorMessage) {
@@ -1307,6 +1310,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (compactingRef.current) return complete({ handled: true, error: "Compaction already in progress" });
           if (!take()) return { handled: true };
 
+          manualCompactionRef.current = true;
           updateCompacting(true);
           setCompactResult(null);
           try {
@@ -1315,9 +1319,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
               ...(args ? { customInstructions: args } : {}),
             });
             setCompactResult(readCompactResult(result, "manual"));
-            await loadSession(sid, true, true);
-            return complete({ handled: true, message: "Compacted context" });
+            await loadSession(sid, false, true);
+            return { handled: true };
           } finally {
+            manualCompactionRef.current = false;
             updateCompacting(false);
           }
         }

@@ -630,6 +630,52 @@ test("parallel tool calls stay running in Trajectory until their result messages
   assert.deepEqual(statuses(render()), ["missing"]);
 });
 
+test("local /compact silently refreshes history and usage once even with SSE", async (t) => {
+  const transcript = Promise.withResolvers();
+  let refreshing = false;
+  let reads = 0;
+  const { render, streams } = await mountExistingSession(t, {
+    async apiFetch(url) {
+      if (url.endsWith("/state")) return Response.json({
+        running: !refreshing, state: { isStreaming: !refreshing, contextUsage: { percent: refreshing ? 30 : 85 } },
+      });
+      if (url === "/models") return Response.json({ models: [] });
+      if (refreshing) {
+        reads++;
+        return transcript.promise;
+      }
+      return Response.json({ context: { messages: [] } });
+    },
+    async sendAgentCommand(_sid, command) {
+      if (command.type !== "compact") return null;
+      streams[0].emit({ type: "compaction_start" });
+      streams[0].emit({ type: "compaction_end", reason: "manual" });
+      return { tokensBefore: 850, estimatedTokensAfter: 300 };
+    },
+  });
+  stubRecoveryEvents(t);
+  render();
+  await settle();
+  streams[0].emit({ type: "prompt_done" });
+  await settle();
+  assert.equal(render().loading, false);
+  refreshing = true;
+  const pending = render().handleBuiltinSlashCommand("/compact", () => true);
+  await settle();
+  assert.equal(render().loading, false);
+  assert.equal(render().isCompacting, true);
+  assert.equal(reads, 1);
+  const summary = { role: "custom", customType: "compaction", display: true, content: "summary" };
+  transcript.resolve(Response.json({ context: { messages: [summary] } }));
+  await pending;
+  const hook = render();
+  assert.deepEqual(hook.messages, [summary]);
+  assert.equal(hook.contextUsage.percent, 30);
+  assert.equal(hook.isCompacting, false);
+  assert.equal(hook.compactResult.tokensBefore, 850);
+  assert.deepEqual(hook.notices, []);
+});
+
 for (const completion of ["SSE", "polling"]) {
   test(`mounted manual compaction recovers via ${completion} without a prompt run`, async (t) => {
     t.mock.timers.enable({ apis: ["setInterval"] });
