@@ -84,7 +84,14 @@ export async function requireAllowedDirectory(value: unknown): Promise<string> {
   return cwd;
 }
 
+async function listWindowsDrives(): Promise<string[]> {
+  const roots = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (letter) => letter + ":\\");
+  const results = await Promise.allSettled(roots.map((root) => stat(root)));
+  return roots.filter((_, index) => results[index].status === "fulfilled");
+}
+
 export interface BrowseResult {
+  drives?: string[];
   path: string;
   parentPath: string | null;
   directories: Awaited<ReturnType<typeof listDirectories>>;
@@ -104,6 +111,7 @@ export async function browseWorkspace(requested?: string | null): Promise<Browse
     path: resolved,
     parentPath: getParentDirectory(resolved),
     directories: await listDirectories(resolved),
+    ...(!requested && process.platform === "win32" ? { drives: await listWindowsDrives() } : {}),
   };
 }
 

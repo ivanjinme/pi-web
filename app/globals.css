@@ -866,11 +866,6 @@ pre, code {
   outline-offset: -2px;
 }
 
-.directory-picker-path:focus-visible {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
 @container (max-width: 480px) {
   .file-viewer-meta {
     display: none;
@@ -2879,17 +2874,5 @@ html.dark .desktop-update-button {
   }
   .right-panel-resizer {
     display: none;
-  }
-  .directory-picker-back,
-  .directory-picker-entry,
-  .directory-picker-action {
-    min-height: 44px !important;
-  }
-  .directory-picker-back {
-    min-width: 44px !important;
-  }
-  .directory-picker-footer {
-    flex-wrap: wrap;
-    padding-bottom: max(10px, env(safe-area-inset-bottom)) !important;
   }
 }

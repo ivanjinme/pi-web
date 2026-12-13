@@ -1,37 +1,46 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { apiUrl } from "@/lib/api-base";
-import { apiFetch } from "@/lib/api-fetch";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
+import { apiUrl } from "@/lib/api-base";
+import { apiFetch } from "@/lib/api-fetch";
+import "./DirectoryPicker.css";
 
-interface DirectoryEntry {
-  name: string;
+interface Listing {
   path: string;
+  parentPath: string | null;
+  directories: { name: string; path: string }[];
+  drives?: string[];
 }
 
-interface BrowseResponse {
-  path?: string;
-  parentPath?: string | null;
-  directories?: DirectoryEntry[];
-  error?: string;
-}
-
-async function loadDirectories(directory?: string): Promise<BrowseResponse> {
-  const query = directory ? `?path=${encodeURIComponent(directory)}` : "";
-  const response = await apiFetch(apiUrl(`/cwd/browse${query}`));
-  const data = await response.json() as BrowseResponse;
-  if (!response.ok || data.error) throw new Error(data.error ?? `HTTP ${response.status}`);
+async function browse(path: string, signal: AbortSignal): Promise<Listing> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : "";
+  const response = await apiFetch(`/cwd/browse${query}`, { signal });
+  const data = await response.json() as Listing & { error?: string | { message?: string } };
+  if (!response.ok || data.error) {
+    const message = typeof data.error === "string" ? data.error : data.error?.message;
+    throw new Error(message ?? `HTTP ${response.status}`);
+  }
   return data;
 }
 
-function FolderIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
-      <path d="M1.5 3h4l1.5 2h7.5v7.5h-13z" />
-    </svg>
-  );
+function breadcrumbs(path: string) {
+  // 盘符和 UNC 共享名是根；POSIX 文件名中的反斜杠不是分隔符。
+  const root = path.match(/^(?:[a-z]:\\|\\\\[^\\]+\\[^\\]+\\?|\/)/i)?.[0] ?? "";
+  const separator = root === "/" ? "/" : "\\";
+  let prefix = root;
+  const parts = path.slice(root.length).split(separator).filter(Boolean).map((name) => {
+    prefix += name;
+    const part = { name, path: prefix };
+    prefix += separator;
+    return part;
+  });
+  return { root, parts };
+}
+
+function Chevron() {
+  return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>;
 }
 
 interface Props {
@@ -43,157 +52,122 @@ interface Props {
 
 export function DirectoryPicker({ onCancel, onSelect, busy = false, error }: Props) {
   const { t } = useI18n();
-  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
-  const [currentPath, setCurrentPath] = useState("");
-  const [parentDirectory, setParentDirectory] = useState<string | null>(null);
-  const [pathInput, setPathInput] = useState("");
-  const [directories, setDirectories] = useState<DirectoryEntry[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const backdropMouseDown = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trail = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const memoryKey = useRef("");
+  const backdropDown = useRef(false);
+  const [home, setHome] = useState("");
+  const [drives, setDrives] = useState<string[]>([]);
+  const [current, setCurrent] = useState<Listing>();
+  const [request, setRequest] = useState<{ path: string } | null>({ path: "" });
+  const [failure, setFailure] = useState<{ message: string; path: string }>();
+  const path = current?.path ?? "";
+  const { root, parts } = breadcrumbs(path);
+  const locked = busy || !!request;
 
-  const navigateTo = useCallback(async (directory?: string) => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const data = await loadDirectories(directory);
-      const nextPath = data.path ?? directory ?? "/";
-      setCurrentPath(nextPath);
-      setParentDirectory(data.parentPath ?? null);
-      setPathInput(nextPath);
-      setDirectories(data.directories ?? []);
-    } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setLoading(false);
-    }
+  useLayoutEffect(() => {
+    const panel = dialog.current!;
+    panel.showModal();
+    panel.focus();
+    return () => panel.close();
   }, []);
 
   useEffect(() => {
-    setPortalTarget(document.body);
-    void navigateTo();
-  }, [navigateTo]);
+    if (!request) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function open(target: string) {
+      let next = await browse(target, signal);
+      if (signal.aborted) return;
+      if (!target) {
+        setHome(next.path);
+        setDrives(next.drives ?? []);
+        memoryKey.current = `weclio:directory:${apiUrl("/cwd/browse")}:${next.path}`;
+        let saved: string | null = null;
+        try { saved = localStorage.getItem(memoryKey.current); } catch { /* 禁用存储时仍可浏览。 */ }
+        if (saved && saved !== next.path) {
+          try { next = await browse(saved, signal); } catch { /* 旧目录已失效时保留主目录。 */ }
+        }
+      }
+      if (signal.aborted) return;
+      setCurrent(next);
+      try {
+        localStorage.setItem(memoryKey.current, next.path);
+      } catch { /* 记忆位置不是浏览的前提。 */ }
+    }
+    void open(request.path).catch((cause) => {
+      if (!signal.aborted) setFailure({ path: request.path, message: cause instanceof Error ? cause.message : String(cause) });
+    }).finally(() => {
+      if (!signal.aborted) setRequest(null);
+    });
+    return () => controller.abort();
+  }, [request]);
 
-  const handlePathSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const candidate = pathInput.trim();
-    if (candidate && !loading) void navigateTo(candidate);
-  };
-  const hasUncommittedPath = pathInput.trim() !== currentPath;
-  const canSelect = Boolean(currentPath) && !hasUncommittedPath && !loading && !busy;
+  useLayoutEffect(() => {
+    if (trail.current) trail.current.scrollLeft = trail.current.scrollWidth;
+    if (list.current) list.current.scrollTop = 0;
+  }, [path]);
 
-  if (!portalTarget) return null;
+  function go(target: string) {
+    setFailure(undefined);
+    setRequest({ path: target });
+  }
 
   return createPortal(
-    <div
-      className="directory-picker-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("directoryPicker.selectDirectory")}
-      onMouseDown={(event) => {
-        backdropMouseDown.current = event.button === 0 && event.target === event.currentTarget;
-      }}
+    <dialog ref={dialog} className="directory-picker" role="dialog" aria-label={t("directoryPicker.selectDirectory")}
+      onCancel={(event) => { event.preventDefault(); if (!busy) onCancel(); }}
+      onMouseDown={(event) => { backdropDown.current = event.button === 0 && event.target === event.currentTarget; }}
       onMouseUp={(event) => {
-        // 拖选从弹窗内开始或在弹窗内结束时，不视为点击遮罩。
-        const shouldClose = backdropMouseDown.current && event.button === 0 && event.target === event.currentTarget;
-        backdropMouseDown.current = false;
-        if (shouldClose && !busy) onCancel();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !busy) onCancel();
-      }}
-      style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" }}
-    >
-      <div className="directory-picker-panel" style={{ width: 520, maxWidth: "calc(100vw - 16px)", height: "min(620px, calc(100dvh - 16px))", maxHeight: "calc(100dvh - 16px)", display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "0 8px 32px rgba(0,0,0,0.18)" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, padding: "12px 18px", borderBottom: "1px solid var(--border)" }}>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ color: "var(--text)", fontWeight: 700, fontSize: 15 }}>{t("directoryPicker.selectDirectory")}</div>
+        if (!busy && backdropDown.current && event.target === event.currentTarget) onCancel();
+        backdropDown.current = false;
+      }}>
+      <div className="directory-picker-body">
+        <header>
+          <h2>{t("directoryPicker.selectDirectory")}</h2>
+          <button type="button" disabled={busy} onClick={onCancel} aria-label={t("i18n.close")}>
+            <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg>
+          </button>
+        </header>
+        <nav aria-label={t("directoryPicker.directoryPath")}>
+          <button type="button" className="directory-picker-back" disabled={locked || !current?.parentPath} onClick={() => current?.parentPath && go(current.parentPath)} aria-label={t("directoryPicker.goToParent")} title={t("directoryPicker.goToParent")}>
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 16V4m-5 5 5-5 5 5" /></svg>
+          </button>
+          <div className="directory-picker-location">
+            <span>{root === "/" ? "/" : root.replace(/\\$/, "")}</span><Chevron />
+            <select aria-label={t("directoryPicker.location")} disabled={locked || !home} value="" onChange={(event) => go(event.target.value)}>
+              <option value="" hidden disabled>{root}</option>
+              <option value={home}>{t("directoryPicker.home")}</option>
+              {[...new Set([...drives, root].filter(Boolean))].map((drive) => <option key={drive} value={drive}>{drive}</option>)}
+            </select>
           </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            title={t("i18n.close")}
-            aria-label={t("i18n.close")}
-            style={{ padding: "2px 6px", border: 0, background: "none", color: "var(--text-muted)", fontSize: 20, lineHeight: 1, cursor: busy ? "default" : "pointer", opacity: busy ? 0.5 : 1 }}
-          >
-            ×
-          </button>
-        </div>
-
-        <form onSubmit={handlePathSubmit} style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
-          <button className="directory-picker-back" type="button" onClick={() => parentDirectory && void navigateTo(parentDirectory)} disabled={loading || !parentDirectory} title={t("directoryPicker.goToParent")} aria-label={t("directoryPicker.goToParent")} style={{ width: 36, height: 36, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-hover)", color: "var(--text-muted)", cursor: parentDirectory ? "pointer" : "default", opacity: parentDirectory ? 1 : 0.45 }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m18 15-6-6-6 6" />
-            </svg>
-          </button>
-          <label htmlFor="directory-path" style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>
-            {t("directoryPicker.directoryPath")}
-          </label>
-          <input
-            className="directory-picker-path"
-            id="directory-path"
-            type="text"
-            value={pathInput}
-            placeholder="/path/to/project or ~/project"
-            autoFocus
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => {
-              setPathInput(event.target.value);
-              setLoadError(null);
-            }}
-            style={{ minWidth: 0, flex: 1, height: 36, padding: "0 10px", border: "1px solid var(--border)", borderRadius: 6, outline: "none", background: "var(--bg-panel)", color: "var(--text)", fontFamily: "var(--font-mono)", fontSize: 12 }}
-          />
-          <button
-            className="directory-picker-action"
-            type="submit"
-            disabled={loading || !pathInput.trim()}
-            title={t("directoryPicker.goToDirectory")}
-            style={{ minWidth: 58, height: 36, padding: "0 12px", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-hover)", color: "var(--text-muted)", cursor: loading || !pathInput.trim() ? "default" : "pointer", opacity: loading || !pathInput.trim() ? 0.6 : 1 }}
-          >
-            {t("directoryPicker.go")}
-          </button>
-        </form>
-
-        <div className="directory-picker-list" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}>
-          {loading ? (
-            <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.loadingDirectories")}</div>
-          ) : directories.length > 0 ? (
-            directories.map((entry) => (
-              <button
-                key={entry.path}
-                className="directory-picker-entry"
-                type="button"
-                onClick={() => void navigateTo(entry.path)}
-                title={entry.path}
-                style={{ width: "100%", minHeight: 30, display: "flex", alignItems: "center", gap: 7, padding: "5px 8px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontFamily: "var(--font-mono)", fontSize: 11 }}
-              >
-                <FolderIcon />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.name}</span>
+          <div className="directory-picker-trail" ref={trail} title={path}>
+            {parts.map((part) => (
+              <button type="button" key={part.path} title={part.path} aria-current={part.path === path ? "location" : undefined} disabled={locked || (part.path === path && !failure)} onClick={() => go(part.path)}>
+                <Chevron /><span>{part.name}</span>
               </button>
-            ))
-          ) : (
-            <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.noSubdirectories")}</div>
-          )}
-          {(loadError || error) && <div style={{ padding: "8px", color: "#dc2626", fontSize: 11 }}>{loadError ?? error}</div>}
+            ))}
+          </div>
+        </nav>
+        {(failure || error) && <div className="directory-picker-error" role="alert">{failure?.message ?? error}{failure && <button type="button" onClick={() => go(failure.path)}>{t("files.retry")}</button>}</div>}
+        <div className="directory-picker-list" ref={list} aria-busy={!!request}>
+          {current?.directories.map((entry) => (
+            <button className="directory-picker-entry" type="button" key={entry.path} disabled={locked} title={entry.path} onClick={() => go(entry.path)}>
+              <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+                <path fill="currentColor" fillOpacity=".1" d="M2 6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z" />
+              </svg>
+              <span>{entry.name}</span><Chevron />
+            </button>
+          ))}
+          {current?.directories.length === 0 && <p>{t("directoryPicker.noSubdirectories")}</p>}
         </div>
-
-        <div className="directory-picker-footer" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexShrink: 0, padding: "10px 18px", borderTop: "1px solid var(--border)" }}>
-          <button className="directory-picker-action" type="button" onClick={onCancel} disabled={busy} style={{ padding: "6px 14px", border: "1px solid var(--border)", borderRadius: 6, background: "none", color: "var(--text-muted)", cursor: busy ? "default" : "pointer", fontSize: 13 }}>{t("i18n.cancel")}</button>
-          <button
-            className="directory-picker-action"
-            type="button"
-            onClick={() => onSelect(currentPath)}
-            disabled={!canSelect}
-            title={hasUncommittedPath ? t("directoryPicker.openBeforeSelecting") : t("directoryPicker.selectCurrentDirectory")}
-            style={{ padding: "6px 16px", border: 0, borderRadius: 6, background: "var(--accent)", color: "#fff", fontSize: 13, fontWeight: 600, opacity: canSelect ? 1 : 0.6, cursor: canSelect ? "pointer" : "default" }}
-          >
-            {busy ? t("i18n.checking") : t("directoryPicker.selectThisFolder")}
-          </button>
-        </div>
+        <footer>
+          {request && <span role="status">{t("directoryPicker.loadingDirectories")}</span>}
+          <button type="button" className="directory-picker-action" disabled={busy} onClick={onCancel}>{t("i18n.cancel")}</button>
+          <button type="button" className="directory-picker-action" disabled={locked || !path || !!failure} title={path} onClick={() => onSelect(path)}>{busy ? t("i18n.checking") : t("directoryPicker.selectThisFolder")}</button>
+        </footer>
       </div>
-    </div>,
-    portalTarget,
+    </dialog>,
+    document.body,
   );
 }
