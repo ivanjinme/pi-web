@@ -1,6 +1,7 @@
 import type { SessionEntry as PiSessionEntry } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry, ToolResultMessage } from "./types";
 import { PRESENT_FILES_TOOL } from "./deliverables.ts";
+import { TURN_FILES_ENTRY } from "./file-changes.ts";
 
 // Only locally executed coding tools can authorize paths from their result text.
 // Remote MCP and extension results can contain attacker-controlled strings.
@@ -95,7 +96,8 @@ function collectUntrustedToolResultStrings(message: ToolResultMessage, out: stri
 }
 
 function collectEntryStrings(entry: SessionEntry, out: string[]): void {
-  if (entry.type === "custom" && entry.customType === CODEMODE_STORE_ENTRY_TYPE) return;
+  // 结算补丁包含磁盘正文而非对话中引用的路径，不能授予外部文件访问权限。
+  if (entry.type === "custom" && (entry.customType === CODEMODE_STORE_ENTRY_TYPE || entry.customType === TURN_FILES_ENTRY)) return;
   // A context edit can reintroduce external tool output into stored context.
   if ((entry as { type: string }).type === "context_edit") return;
   if (entry.type === "message") {
@@ -108,8 +110,19 @@ function collectEntryStrings(entry: SessionEntry, out: string[]): void {
       return;
     }
     if (entry.message.role === "toolResult" && entry.message.toolName === PRESENT_FILES_TOOL) return;
-    if (entry.message.role === "toolResult" && !CODING_TOOL_NAMES.has(entry.message.toolName ?? "")) {
-      collectUntrustedToolResultStrings(entry.message, out);
+    if (entry.message.role === "toolResult") {
+      if (!CODING_TOOL_NAMES.has(entry.message.toolName ?? "")) {
+        collectUntrustedToolResultStrings(entry.message, out);
+        return;
+      }
+      // 内测版本曾将磁盘快照写入工具结果，旧记录也不能用于授权。
+      const message = { ...entry.message } as ToolResultMessage & { weclioTurnChanges?: unknown };
+      delete message.weclioTurnChanges;
+      const details = message.details;
+      if (details && typeof details === "object" && !Array.isArray(details) && "weclioTurnChanges" in details) {
+        message.details = Object.fromEntries(Object.entries(details).filter(([key]) => key !== "weclioTurnChanges"));
+      }
+      collectStrings({ ...entry, message }, out);
       return;
     }
   }

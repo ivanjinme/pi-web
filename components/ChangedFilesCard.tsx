@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import { getFileName } from "@/lib/file-paths";
-import type { TurnChange, TurnChangeRow, TurnFileChange } from "@/lib/turn-changes";
+import type { TurnChange, TurnChangeRow, TurnFileChange, TurnFileTarget } from "@/lib/turn-changes";
 import { getFileIcon } from "./FileIcons";
 import "./TurnTailCards.css";
 
@@ -25,7 +25,7 @@ function Counts({ added, removed, locale }: { added: number; removed: number; lo
 
 export function ChangedFilesCard({ change, onOpenChanges }: {
   change: TurnChange;
-  onOpenChanges: (toolCallId: string) => void;
+  onOpenChanges: (target: TurnFileTarget) => void;
 }) {
   const { locale, t } = useI18n();
   const listId = useId();
@@ -68,7 +68,7 @@ export function ChangedFilesCard({ change, onOpenChanges }: {
     clearTimer();
     if (preview?.path === file.path) return;
     setPreview(null);
-    if (file.added + file.removed === 0) return;
+    if (!file.sections.some(section => section.kind !== "write" && section.rows.length)) return;
     const anchor = event.currentTarget;
     timer.current = setTimeout(() => {
       timer.current = null;
@@ -80,10 +80,10 @@ export function ChangedFilesCard({ change, onOpenChanges }: {
       if (maxHeight < 48) return;
       const inset = Math.min(24, width / 12);
       const previewWidth = Math.min(width - inset * 2, window.innerWidth - 16);
-      // 只预览持久化的 edit 行，不把 write 全文当作差异。
+      // 仅预览补丁或替换片段，不把 write 全文当作差异。
       const rows: TurnChangeRow[] = [];
       for (const section of file.sections) {
-        if (section.kind !== "edit") continue;
+        if (section.kind === "write") continue;
         for (const row of section.rows) {
           if (row.kind !== "hunk") rows.push(row);
           if (rows.length >= PREVIEW_LINES) break;
@@ -106,18 +106,26 @@ export function ChangedFilesCard({ change, onOpenChanges }: {
 
   function openFile(file: TurnFileChange) {
     dismissPreview();
-    onOpenChanges(file.sections[0].toolCallId);
+    onOpenChanges({ turnId: change.id, path: file.path });
   }
 
   const [firstFile] = change.files;
   if (!firstFile) return null;
   const count = change.files.length;
   const singleFile = count === 1;
-  const hasEdits = change.added + change.removed > 0;
+  const hasEdits = change.files.some(file => file.sections.some(section => section.kind !== "write"));
   const name = getFileName(firstFile.path);
   const rows = expanded ? change.files : change.files.slice(0, COLLAPSED_FILES);
   const previewHint = <span className="turn-tail-preview-hint" aria-hidden="true">{t("chat.previewInSidebar")}</span>;
-  const written = t("chat.changeWrittenContent");
+  function summary(files: TurnFileChange[], added: number, removed: number) {
+    if (added + removed > 0) return <Counts added={added} removed={removed} locale={locale} />;
+    if (files.some(file => file.partial || file.added || file.removed)) return t("chat.changePartial");
+    const sections = files.flatMap(file => file.sections);
+    if (files.every(file => file.emptyDeleted)) return t("chat.changeEmptyDeleted");
+    if (sections.some(section => section.kind === "replacement" && section.rows.length)) return t("chat.changeReplacement");
+    if (sections.some(section => section.kind === "write" && section.content !== undefined)) return t("chat.changeWrittenContent");
+    return t("chat.changeNoPreview");
+  }
 
   return (
     <div className="turn-tail-changes" data-single={singleFile || undefined}>
@@ -140,7 +148,7 @@ export function ChangedFilesCard({ change, onOpenChanges }: {
           </span>
           <span className="turn-tail-secondary">
             <span id={detailId} className="turn-tail-detail">
-              {hasEdits ? <Counts added={change.added} removed={change.removed} locale={locale} /> : written}
+              {summary(change.files, change.added, change.removed)}
             </span>
             {previewHint}
           </span>
@@ -159,7 +167,7 @@ export function ChangedFilesCard({ change, onOpenChanges }: {
                 <span className="turn-tail-change-path" dir="auto">{file.path}</span>
                 <span className="turn-tail-secondary">
                   <span className="turn-tail-detail" id={`${listId}-${index}`}>
-                    {file.added + file.removed > 0 ? <Counts added={file.added} removed={file.removed} locale={locale} /> : written}
+                    {summary([file], file.added, file.removed)}
                   </span>
                   {previewHint}
                 </span>

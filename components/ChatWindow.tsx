@@ -12,7 +12,7 @@ import { ChatProcessGroup } from "./ChatProcessGroup";
 import { ChatRunningTail, ChatTurnProblem, ChatTurnStatus } from "./ChatTurnStatus";
 import { chatAssistantProcess, liveChatProcess, uniqueChatProcessSteps, type ChatProcessStep } from "@/lib/chat-process";
 import type { SessionDelivery } from "@/lib/deliverables";
-import { deriveTurnChanges, type TurnChange } from "@/lib/turn-changes";
+import { deriveTurnChanges, type TurnChange, type TurnFileTarget } from "@/lib/turn-changes";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import type { createComposerDraft } from "@/lib/draft-store";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
@@ -81,7 +81,7 @@ interface Props {
   onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
   onOpenFile?: (filePath: string, sourceSessionId?: string) => void;
   onTurnChangesChange?: (turns: TurnChange[]) => void;
-  onOpenChanges?: (toolCallId: string) => void;
+  onOpenChanges?: (target: TurnFileTarget) => void;
   playDoneSound: () => void;
   unlockAudio: () => void;
 }

@@ -408,22 +408,6 @@ pre, code {
   display: none;
 }
 
-.tool-changes-link {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin-right: 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-.tool-changes-link:hover { background: var(--bg-hover); color: var(--text); }
-.tool-changes-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .markdown-code-block {
   position: relative;

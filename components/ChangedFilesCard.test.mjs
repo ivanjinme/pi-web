@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { createJiti } from "jiti";
 import * as jsxRuntime from "react/jsx-runtime";
 import ts from "typescript";
 import * as filePaths from "../lib/file-paths.ts";
 import { interpolateMessage } from "../lib/i18n/format.ts";
 import { enLocale } from "../lib/i18n/messages/en.ts";
 
+const { netCounts } = await createJiti(import.meta.url).import("../lib/turn-changes.ts");
 const source = await readFile(new URL("./ChangedFilesCard.tsx", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
@@ -51,8 +53,7 @@ function mount(files) {
   runInNewContext(compiled, { exports, require: (id) => modules[id], window, document: { body: {} }, setTimeout, clearTimeout });
   const change = {
     id: "turn-0", turnIndex: 0, files,
-    added: files.reduce((total, file) => total + file.added, 0),
-    removed: files.reduce((total, file) => total + file.removed, 0),
+    ...(netCounts(files) ?? { added: 0, removed: 0 }),
   };
   return {
     opened,
@@ -67,7 +68,7 @@ function mount(files) {
     },
     render() {
       cursor = 0;
-      return exports.ChangedFilesCard({ change, onOpenChanges: (id) => opened.push(id) }).props.children;
+      return exports.ChangedFilesCard({ change, onOpenChanges: (id) => opened.push({ ...id }) }).props.children;
     },
     unmount: () => slots.forEach((slot) => slot.cleanup?.()),
   };
@@ -108,16 +109,22 @@ test("a single edit is one row with measured counts and opens that file in Chang
   assert.equal(header.props["aria-label"], "View changes to src/file.ts in sidebar");
   assert.match(text(header), /Edited file\.ts\+1,234−0Preview in sidebar/);
   header.props.onClick();
-  assert.deepEqual(opened, ["edit-1"]);
+  assert.deepEqual(opened, [{ turnId: "turn-0", path: "src/file.ts" }]);
 });
 
-test("multiple files show only known edit totals, fold the list, and target each file's recorded section", () => {
+test("a fully measured turn totals its files", () => {
+  const { render } = mount([edit("first.ts", "one", 3, 1), edit("second.ts", "two", 2, 5)]);
+  assert.match(text(render()[0]), /Edited 2 files\+5−6/);
+});
+
+test("mixed files keep individual counts without presenting them as the complete total", () => {
   const { opened, render } = mount([
     edit("src/first.ts", "first", 3, 1), write("src/second.ts", "second"), edit("src/third.ts", "third", 2, 2),
     edit("src/fourth.ts", "fourth", 0, 3), write("src/last.ts", "last"),
   ]);
   const [header, list, fold] = render();
-  assert.match(text(header), /Edited 5 files\+5−6/);
+  assert.match(text(header), /Edited 5 filesPartial changes/);
+  assert.match(text(list.props.children[0]), /\+3−1/);
   assert.equal(list.props.children.length, 4);
   assert.match(text(list.props.children[1]), /Written content/);
   assert.doesNotMatch(text(list.props.children[1]), /\+0|−0/);
@@ -131,9 +138,27 @@ test("multiple files show only known edit totals, fold the list, and target each
   assert.equal(expandedList.props.children.length, 5);
   assert.equal(collapse.props["aria-expanded"], true);
   expandedList.props.children[4].props.children.props.onClick();
-  assert.deepEqual(opened, ["first", "second", "last"]);
+  assert.deepEqual(opened, ["src/first.ts", "src/second.ts", "src/last.ts"].map(path => ({ turnId: "turn-0", path })));
   collapse.props.onClick();
   assert.equal(render()[1].props.children.length, 4);
+});
+
+test("historical nested replacements show edited files without made-up counts", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const rows = [
+    { kind: "removed", text: "old snippet", oldNo: null, newNo: null },
+    { kind: "added", text: "new snippet", oldNo: null, newNo: null },
+  ];
+  const { render, opened } = mount([{ path: "src/file.ts", added: 0, removed: 0,
+    sections: [{ kind: "replacement", toolCallId: "parent/1", rows }] }]);
+  const [header] = render();
+  assert.match(text(header), /Edited file\.tsReplacement text/);
+  assert.doesNotMatch(text(header), /Written content|\+0|−0/);
+  header.props.onPointerEnter(pointer);
+  t.mock.timers.tick(500);
+  assert.match(text(render()[3]), /− old snippet\+ new snippet/);
+  header.props.onClick();
+  assert.deepEqual(opened, [{ turnId: "turn-0", path: "src/file.ts" }]);
 });
 
 test("a write-only file opens its recorded write without invented diff counts or hover lines", (t) => {
@@ -146,15 +171,17 @@ test("a write-only file opens its recorded write without invented diff counts or
   t.mock.timers.tick(500);
   assert.equal(render()[3], null);
   header.props.onClick();
-  assert.deepEqual(opened, ["write"]);
+  assert.deepEqual(opened, [{ turnId: "turn-0", path: "src/written.ts" }]);
 });
 
 test("hover waits 500ms, reads only recorded patch lines, and dismisses on Escape", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const edited = edit("src/changed.ts", "edit");
-  edited.sections.push(...write(edited.path, "write").sections);
+  edited.partial = true;
+  edited.added = edited.removed = 0;
   const { dispatch, render, unmount } = mount([edited]);
   const [header] = render();
+  assert.match(text(header), /Partial changes/);
   header.props.onPointerEnter({ ...pointer, pointerType: "touch" });
   t.mock.timers.tick(500);
   assert.equal(render()[3], null);

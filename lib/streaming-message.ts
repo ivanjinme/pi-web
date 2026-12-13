@@ -30,11 +30,16 @@ export function reconcileUserMessage(
   messages: AgentMessage[],
   optimistic: UserMessage | null,
   delivered: UserMessage,
+  previousTurn?: Pick<UserMessage, "settledFiles" | "fileChangeRanges">,
 ): AgentMessage[] {
   // 用本次本地气泡的对象身份确认，系统更新和同文队列消息都不影响匹配。
   const index = optimistic ? messages.indexOf(optimistic) : -1;
-  if (index === -1) return [...messages, delivered];
-  return messages.map((message, i) => i === index ? delivered : message);
+  const next = index === -1 ? [...messages, delivered] : messages.map((message, i) => i === index ? delivered : message);
+  if (!previousTurn?.settledFiles) return next;
+  const previous = next.findLastIndex((message, i) => i < (index === -1 ? messages.length : index) && message.role === "user");
+  const message = next[previous];
+  if (message?.role === "user") next[previous] = { ...message, ...previousTurn };
+  return next;
 }
 
 function updateContentBlock(

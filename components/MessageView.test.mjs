@@ -91,41 +91,10 @@ test("places the completed turn cards after assistant prose and before the reply
   assert.match(html, /Finished\.[\s\S]*data-qa-tail=""[\s\S]*Turn files[\s\S]*>Copy<\/button>/);
 });
 
-test("only recorded changes add a jump button to the existing tool header", () => {
-  const html = renderMessage(editMessage, {
-    onOpenChanges: () => {}, changeToolCallIds: new Set(["edit-1"]),
-  });
-  assert.equal((html.match(/class="tool-changes-link"/g) ?? []).length, 1);
-  assert.match(html, /aria-label="View in Changes"/);
+test("tool rows do not expose a separate Changes jump", () => {
+  const html = renderMessage(editMessage);
+  assert.doesNotMatch(html, /tool-changes-link/);
   assert.match(html, />edit<\/span>/);
-  assert.match(html, />read<\/span>/);
-  assert.match(html, /Finished\./);
-  let openButtons = 0;
-  for (const [tag] of html.matchAll(/<\/?button\b[^>]*>/g)) {
-    if (tag.startsWith("</")) openButtons--;
-    else {
-      assert.equal(openButtons, 0, "jump button must not be nested inside the expand button");
-      openButtons++;
-    }
-  }
-  assert.equal(openButtons, 0);
-  assert.doesNotMatch(html, /data-turn-changes|files changed|Written content/);
-});
-
-test("unrecorded tools and messages without a jump handler retain their original headers", () => {
-  assert.doesNotMatch(renderMessage(editMessage, {
-    onOpenChanges: () => {}, changeToolCallIds: new Set(),
-  }), /tool-changes-link/);
-  assert.doesNotMatch(renderMessage(editMessage, {
-    changeToolCallIds: new Set(["edit-1"]),
-  }), /tool-changes-link/);
-});
-
-test("memoization updates affected tool links without invalidating unrelated history", () => {
-  const before = { message: editMessage, onOpenChanges: () => {}, changeToolCallIds: new Set() };
-  assert.equal(MessageView.compare(before, { ...before, changeToolCallIds: new Set(["other-call"]) }), true);
-  assert.equal(MessageView.compare(before, { ...before, changeToolCallIds: new Set(["edit-1"]) }), false);
-  assert.equal(MessageView.compare(before, { ...before, onOpenChanges: () => {} }), false);
 });
 
 const code = '\n// @options: {"timeout_ms": 500}\nconst a = await tools.read({ path: "a.txt" });\nreturn a.length;';
@@ -176,7 +145,8 @@ test("expanded Code Mode puts the script, child results and output in one card",
   const { CodemodeCallList } = await jiti.import("./CodemodeCallList.tsx");
   const render = await mountToggle("./MessageView.tsx", "ToolCallBlock", { "./CodemodeCallList": { CodemodeCallList } });
   const props = { block: codeBlock, result: codeResult };
-  render(props).props.children[0].props.children[0].props.onClick();
+  const header = render(props).props.children[0];
+  (Array.isArray(header.props.children) ? header.props.children[0] : header.props.children).props.onClick();
   const expanded = render(props);
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null, expanded));
   assert.match(html, /aria-expanded="true"/);

@@ -15,7 +15,7 @@ import { TabBar } from "./TabBar";
 import { ArtifactHome } from "./ArtifactHome";
 import { ArtifactChanges } from "./ArtifactChanges";
 import { artifactTabsReducer, initialArtifactTabs } from "@/lib/artifact-tabs";
-import type { TurnChange } from "@/lib/turn-changes";
+import type { TurnChange, TurnFileTarget } from "@/lib/turn-changes";
 import { SettingsModal } from "./SettingsModal";
 import { CodexUsagePanel } from "./CodexUsagePanel";
 import { DesktopUpdateButton } from "./DesktopUpdateButton";
@@ -247,7 +247,7 @@ function ConfiguredAppShell() {
   const [{ tabs: artifactTabs, activeId: activeArtifactId }, dispatchArtifact] = useReducer(artifactTabsReducer, initialArtifactTabs);
   const [turnChanges, setTurnChanges] = useState<{ sessionKey: number; turns: TurnChange[] } | null>(null);
   const handleTurnChangesChange = useCallback((turns: TurnChange[]) => setTurnChanges({ sessionKey, turns }), [sessionKey]);
-  const [changesTarget, setChangesTarget] = useState<{ sessionKey: number; toolCallId: string; requestId: number } | null>(null);
+  const [changesTarget, setChangesTarget] = useState<{ sessionKey: number; turnId: string; path: string; requestId: number } | null>(null);
   const handleChangesTargetHandled = useCallback((requestId: number) => {
     setChangesTarget((target) => target?.requestId === requestId ? null : target);
   }, []);
@@ -470,8 +470,8 @@ function ConfiguredAppShell() {
     if (isMobile) setSidebarOpen(false);
   }, [isMobile]);
 
-  const handleOpenChanges = useCallback((toolCallId: string) => {
-    setChangesTarget({ sessionKey, toolCallId, requestId: ++artifactRequestRef.current });
+  const handleOpenChanges = useCallback((target: TurnFileTarget) => {
+    setChangesTarget({ sessionKey, ...target, requestId: ++artifactRequestRef.current });
     handleOpenArtifact("changes");
   }, [handleOpenArtifact, sessionKey]);
 

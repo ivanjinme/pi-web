@@ -5,6 +5,8 @@ import { existsSync, realpathSync } from "fs";
 import { resolve } from "path";
 import { validateAgentImages } from "./image-attachments";
 import { Admission } from "./agent/admission";
+import { turnFileChangesExtension } from "./agent/turn-file-changes";
+import { projectTurnFileSettlements, readTurnFileSettlement } from "./file-changes";
 import { DELIVERY_SETTLEMENT_ENTRY, deliveryExtension } from "./agent/delivery";
 import { AgentProtocolError } from "./agent/protocol/validate";
 import type { ComposerPart } from "./composer";
@@ -200,12 +202,35 @@ export class AgentSessionWrapper {
       this.sessionPublished = true;
       cacheSessionPath(this.sessionId, file);
     }
+    let pendingFileSettlement: string | undefined;
     this.unsubscribe = this.inner.subscribe((event: AgentEvent) => {
+      if (event.type === "entry_appended") {
+        const settled = readTurnFileSettlement(event.entry);
+        if (settled) {
+          pendingFileSettlement = settled.userId;
+          return;
+        }
+      }
+      if (event.type === "agent_settled") pendingFileSettlement = undefined;
+      let wireEvent = event;
       if (event.type === "message_end") {
         const message = event.message as { role?: string; stopReason?: string } | undefined;
         if (!this.sessionPublished && (message?.role === "user" || message?.role === "assistant")) {
           // Pi 同步通知监听者，然后才追加该消息到文件。
           queueMicrotask(() => this.publishSavedSession());
+        }
+        if (message?.role === "user" && pendingFileSettlement) {
+          // 仅排队消息需要补发上一轮；常规结算由历史刷新获取。
+          const manager = this.inner.sessionManager;
+          const branch = manager.getBranch();
+          const previous = branch.findLastIndex(entry => entry.type === "message" && entry.message.role === "user");
+          if (previous >= 0 && branch[previous].id === pendingFileSettlement) {
+            const turn = projectTurnFileSettlements(branch.slice(previous)).get(pendingFileSettlement);
+            if (turn) wireEvent = {
+              ...event, previousTurnFiles: [...turn.files.values()], previousTurnFileChangeRanges: turn.ranges,
+            } as AgentEvent;
+          }
+          pendingFileSettlement = undefined;
         }
         if (message?.role === "assistant") {
           this.replySucceeded = message.stopReason === "stop" || message.stopReason === "length";
@@ -225,7 +250,7 @@ export class AgentSessionWrapper {
       if (event.type === "compaction_start" && this.manualCompactionAbortRequested) {
         this.inner.abortCompaction();
       }
-      this.emit(event);
+      this.emit(wireEvent);
       // Streaming / compaction / tool events flow through here; re-broadcast
       // the running-status snapshot so the sidebar can update live.
       this.notify();
@@ -559,9 +584,15 @@ export class AgentSessionWrapper {
         const point = branch.findIndex((candidate) => candidate.id === entryId);
         let forkLeaf = entryId;
         if (point !== -1) {
+          let afterToolResults = false;
           for (const candidate of branch.slice(point + 1)) {
-            if (candidate.type === "message" || candidate.type === "custom_message") break;
-            if (candidate.type === "custom" && candidate.customType === DELIVERY_SETTLEMENT_ENTRY) {
+            if (candidate.type === "message") {
+              if (candidate.message.role !== "toolResult") break;
+              afterToolResults = true;
+            }
+            if (candidate.type === "custom_message") break;
+            if (readTurnFileSettlement(candidate)?.anchorId === entryId) forkLeaf = candidate.id;
+            if (!afterToolResults && candidate.type === "custom" && candidate.customType === DELIVERY_SETTLEMENT_ENTRY) {
               forkLeaf = candidate.id;
               break;
             }
@@ -1370,7 +1401,7 @@ export class AgentRuntime implements AgentRuntimeHooks {
         cwd,
         agentDir,
         resourceLoaderOptions: {
-          extensionFactories: [createCodemodeExtension(), deliveryExtension],
+          extensionFactories: [createCodemodeExtension(), turnFileChangesExtension, deliveryExtension],
           appendSystemPromptOverride: (base) => [...base, PROGRESS_UPDATE_INSTRUCTION],
         },
         ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),

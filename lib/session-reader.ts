@@ -11,6 +11,7 @@ import type { SessionEntry as PiSessionEntry } from "@earendil-works/pi-coding-a
 import { normalizeToolCalls } from "./normalize";
 import { sessionPathKey } from "./session-path";
 import { projectSessionSettlement } from "./agent/delivery";
+import { projectTurnFileSettlements } from "./file-changes";
 
 export { getAgentDir };
 
@@ -199,6 +200,15 @@ export function buildSessionContext(
       messages.push(m);
       entryIds.push(localEntry.id);
     }
+  }
+
+  const settled = projectTurnFileSettlements(timelineEntries);
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    const turn = settled.get(entryIds[index]);
+    if (message.role === "user" && turn) messages[index] = {
+      ...message, settledFiles: [...turn.files.values()], fileChangeRanges: turn.ranges,
+    };
   }
 
   const { deliveries, stoppedIndexes } = projectSessionSettlement(timelineEntries, entryIds);

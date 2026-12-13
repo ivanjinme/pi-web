@@ -76,6 +76,8 @@ export interface SystemMessage {
 
 export interface UserMessage {
   role: "user";
+  settledFiles?: import("./file-changes").SettledTurnFile[];
+  fileChangeRanges?: import("./file-changes").FileChangeRange[];
   content: string | (TextContent | ImageContent)[];
   timestamp?: number;
 }

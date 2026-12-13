@@ -53,7 +53,10 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
     added = [];
   };
 
-  for (const line of text.split(/\r?\n/)) {
+  // 统一补丁的控制行使用 LF，但文件正文可能保留 CRLF；仅去除传输本身的 CR。
+  const headerHasCRLF = text.slice(0, text.indexOf("\n")).endsWith("\r");
+  for (const raw of text.split("\n")) {
+    const line = headerHasCRLF ? raw.replace(/\r$/, "") : raw;
     const inHunk = oldRemaining > 0 || newRemaining > 0;
     if (!inHunk && line.startsWith("--- ")) {
       flushChanges();

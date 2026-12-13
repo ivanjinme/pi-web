@@ -192,8 +192,9 @@ test("settled Chat keeps prose, images, user actions and notices without raw pro
   assert.ok(noticeShelf, "notice anchored to hidden process is still rendered");
   assert.equal(tree.find(({ props }) => props.message === user).props.onEditFromHere, sessionState.handleEditFromHere);
   const changesCard = tree.find(({ type }) => type === ChangedFilesCard);
-  changesCard.props.onOpenChanges(changesCard.props.change.files[0].sections[0].toolCallId);
-  assert.equal(opened, "write-1");
+  const target = { turnId: changesCard.props.change.id, path: changesCard.props.change.files[0].path };
+  changesCard.props.onOpenChanges(target);
+  assert.deepEqual(opened, target);
   assert.equal(workspaceTurns[0].files[0].path, "notes.txt");
   const minimap = tree.find(({ type }) => type?.name === "ChatMinimap");
   assert.deepEqual([...minimap.props.messages], shown.filter(({ role }) => role === "user" || role === "assistant"));
@@ -207,9 +208,10 @@ test("a tool-only turn keeps the Changes action without an assistant bubble", ()
   const { tree } = render(false, { onOpenChanges: (id) => { opened = id; } });
   assert.deepEqual(getMessages(tree), [user]);
   const changesCard = tree.find(({ type }) => type === ChangedFilesCard);
-  changesCard.props.onOpenChanges(changesCard.props.change.files[0].sections[0].toolCallId);
-  assert.equal(opened, "write-1");
-  assert.equal(findButton(tree, "chat.viewChanges"), undefined);
+  const target = { turnId: changesCard.props.change.id, path: changesCard.props.change.files[0].path };
+  changesCard.props.onOpenChanges(target);
+  assert.deepEqual(opened, target);
+  assert.equal(tree.some(({ props }) => props?.className === "tool-changes-link"), false);
 });
 
 test("a tool run becomes one classified process group before the reply it precedes", () => {

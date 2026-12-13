@@ -925,7 +925,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           // 首条用户确认替换本地气泡；标记只消费一次，后续队列投递正常追加。
           const optimistic = optimisticUserMessageRef.current;
           optimisticUserMessageRef.current = null;
-          setMessages((prev) => reconcileUserMessage(prev, optimistic, completed));
+          const files = event.previousTurnFiles as UserMessage["settledFiles"];
+          const ranges = event.previousTurnFileChangeRanges as UserMessage["fileChangeRanges"];
+          setMessages((prev) => reconcileUserMessage(prev, optimistic, completed,
+            Array.isArray(files) ? { settledFiles: files, fileChangeRanges: ranges } : undefined));
         } else if (completed) {
           setMessages((prev) => [...prev, normalizeToolCalls(completed)]);
           if (completed.role === "toolResult") {
