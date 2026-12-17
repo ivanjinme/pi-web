@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import {
   Prism as SyntaxHighlighter,
   createElement as renderSyntaxNode,
@@ -24,7 +24,6 @@ import { CodeBlock, MermaidBlock } from "./MermaidBlock";
 import { parseUnifiedPatch } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
-import { SourceEditor } from "./SourceEditor";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { useFileDraft } from "@/hooks/useFileDraft";
 import type { FileDraftCoordinator } from "@/lib/file-draft";
@@ -35,6 +34,8 @@ import { createEventStream, type EventStreamLike } from "@/lib/event-stream";
 import { ResourceDownloadButton } from "./ResourceDownloadButton";
 import { useResourceUrl } from "@/hooks/useResourceUrl";
 import { ResourceImage } from "./ResourceImage";
+
+const SourceEditor = lazy(() => import("./SourceEditor").then(({ SourceEditor }) => ({ default: SourceEditor })));
 
 interface Props {
   filePath: string;
@@ -1256,9 +1257,11 @@ function TextFileViewer({ filePath, active = true, cwd, sourceSessionId, onOpenF
             </ReactMarkdown>
           </div>
         ) : draft?.editable ? (
-          <SourceEditor filePath={filePath} value={content} language={language} dark={isDark} wrap={wrapLines}
-            onChange={(value) => { setMarkdownUnsafe(null); fileDrafts.edit(filePath, value); }} onFlush={() => void fileDrafts.flush(filePath)}
-            onComposition={(active) => fileDrafts.composition(filePath, active)} onSelection={setSelectedLineRange} onMention={mentionLineRange} onLanguageFallback={setPlainHighlight} />
+          <Suspense fallback={<div role="status" style={{ padding: 16, color: "var(--text-muted)" }}>{t("i18n.loading")}</div>}>
+            <SourceEditor filePath={filePath} value={content} language={language} dark={isDark} wrap={wrapLines}
+              onChange={(value) => { setMarkdownUnsafe(null); fileDrafts.edit(filePath, value); }} onFlush={() => void fileDrafts.flush(filePath)}
+              onComposition={(active) => fileDrafts.composition(filePath, active)} onSelection={setSelectedLineRange} onMention={mentionLineRange} onLanguageFallback={setPlainHighlight} />
+          </Suspense>
         ) : useLightweightSource ? (
           <div
             className="file-source-view is-lightweight"
