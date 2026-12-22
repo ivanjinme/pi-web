@@ -1,6 +1,8 @@
-# Weclio
+# Pi Web
 
 [English](./README.md)
+
+> 项目已停止维护，不再发布更新。
 
 基于 [Pi 编程智能体](https://github.com/badlogic/pi-mono)构建的 harness，提供 Web 和 Desktop 双入口。
 
