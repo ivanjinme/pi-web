@@ -1,6 +1,8 @@
-# Weclio
+# Pi Web
 
 [中文](./README.zh-CN.md)
+
+> This project is no longer maintained; no further releases are planned.
 
 An agent harness built on [Pi](https://github.com/badlogic/pi-mono), with a web UI and desktop app.
 
